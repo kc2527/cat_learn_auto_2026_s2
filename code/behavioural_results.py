@@ -1,6 +1,6 @@
 import numpy as np
 import scipy
-import pingouin
+import pingouin as pg
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -33,7 +33,8 @@ for fd in os.listdir(dir_data):
     if os.path.isdir(dir_data_fd):
         for fs in os.listdir(dir_data_fd):
             f_full_path = os.path.join(dir_data_fd, fs)
-            if os.path.isfile(f_full_path) and 'task_cp_' not in fs:
+            if (os.path.isfile(f_full_path) and fs.endswith('.csv')
+                    and 'task_cp_' not in fs):
                 
                 df = pd.read_csv(f_full_path)
                 df['f_name'] = fs
@@ -157,11 +158,44 @@ sns.pointplot(data=d_lab_all, x='block_cont', y='acc', hue='probe_condition',
 plt.tight_layout()
 plt.show()
 
+# NOTE: Figure --- accuracy per participant
+dd_all['subject_id'] = dd_all['subject_id'].astype('category')
+
+fig, ax = plt.subplots(1, 1, squeeze=False, figsize=(8, 8))
+
+sns.lineplot(data=dd_all[dd_all['phase']=='train'],
+             x='session_num',
+             y='acc',
+             hue='subject_id',
+             markers=True,
+             palette='husl',
+             ax=ax[0, 0])
+
+sns.scatterplot(
+    data=dd_all[dd_all['phase'] == 'train'],
+    x='session_num',
+    y='acc',
+    hue='subject_id',
+    style='session_type',
+    palette='husl',
+    markers={'Training': 'o', 'Lab': '^'},
+    s=40,
+    legend=False,
+    ax=ax[0, 0])
+
+[x.set_xticks(np.arange(0, dd_all['session_num'].max(), 1)) for x in ax.flatten()]
+ax[0 ,0].set_title('Mean Accuracy Across Days per Session Type', fontsize=16)
+ax[0, 0].set_xlabel('Day')
+ax[0, 0].set_ylabel('Accuracy (Proportion Correct)')
+ax[0, 0].legend(loc='lower right')
+plt.show()
+
 # NOTE: Stats -- anova across all days: does accuracy improve across days?
+# TODO: make sure this only focuses on train trials
 d_anova = d_all[~d_all['session_num'].isin(d_all[d_all['session_num']==22])]
 
 res_anova = pg.rm_anova(data=d_anova,
-                        dv='acc_plot',
+                        dv='acc',
                         within='session_num',
                         subject='subject_id',
                         correction=True)
@@ -173,9 +207,8 @@ print('ANOVA \n', res_anova)
 test_start = (d_all['block'].where(d_all['phase'].eq('test'))
               .groupby([d_all['subject_id'], d_all['session_num']]).transform('min'))
 
-keep = (d_all['phase'].eq('train') & d_all['block'].eq(test_start - 2) |
-        d_all['phase'].eq('train') & d_all['block'].eq(test_start - 1) |
-        d_all['phase'].eq('test') & d_all['block'].eq(test_start, test_start + 1))
+keep = (d_all['phase'].eq('train') & d_all['block'].sub(test_start).isin([-2, -1]) |
+        d_all['phase'].eq('test') & d_all['block'].sub(test_start).isin([0, 1]))
 
 d_cost = d_all.loc[keep].copy()
 
@@ -257,3 +290,25 @@ sns.move_legend(ax[0, 0], 'upper left', bbox_to_anchor=(1, 1))
 sns.move_legend(ax[0, 1], 'upper left', bbox_to_anchor=(1, 1))
 plt.tight_layout()
 plt.show()
+
+# NOTE: Figure -- plot RT distributions for each lab day
+lab_train = d_all.loc[(d_all['session_type'] == 'In-Lab Session') &
+                      (d_all['phase'] == 'train')]
+lab_days = [1, 6, 11, 16, 21]
+
+fig, ax = plt.subplots(1, 5, sharex=True, sharey=True, figsize=(20, 4))
+for i, day in enumerate(lab_days):
+    sns.histplot(data=lab_train[lab_train['session_num'] == day],
+                 x='rt', binwidth=100, binrange=(200, 5000), ax=ax[i])
+    ax[i].axvline(800, color='black', linestyle='--')
+    ax[i].set_title(f'Lab Day {i + 1}')
+    ax[i].set_xlabel('')
+
+ax[0].set_ylabel('Number of trials')
+fig.supxlabel('Reaction Time (ms)')
+plt.tight_layout()
+plt.show()
+
+# plt.savefig('../figures/rt_distributions_lab_days.png', dpi=300)
+# plt.close()
+
